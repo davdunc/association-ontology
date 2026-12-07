@@ -141,38 +141,27 @@ Each run:
 
 ### Workflow
 
-```
- Filings and releases (13D/13G, 10-K/10-Q, 8-K 1.01/2.03/2.04, credit agreements, IR)
-        │  §10 run: assoc-ontology ingest
-        ▼
- edge_events ─ proposed ──review (tier A/B only)──▶ active ──▶ amended / terminated / stale
-        │        tiers C/D stay proposed or hint-only
-        │  assoc-ontology pairs  (§14.1, §14.2)
-        │    tier A/B, active, hop 1, dependent party + exposure %
-        │    one pair per rel_type: LENDER_TO │ HOLDS_STAKE_IN │ supply │ ...
-        ▼
- pairs (candidate) ──▶ assoc-ontology pairtest  (§14.3)
-                          history ≥ 300d, β range, Engle-Granger, Johansen,
-                          half-life 3–40d, split-window stability, ETF benchmark
-        ┌─────────────────────┴──────────────────────┐
-        ▼ pass                                       ▼ fail / inconclusive / no data
- pairs: eligible                              pairs: candidate or suspended
-        │                                            ▲
-        │   pair_tests row every test (append-only)  │
-        │                                            │
-        ├── retest and pause triggers (§14.4, §14.2) ┘
-        │     monthly sweep · edge amended/terminated/stale
-        │     8-K 2.04, covenant waiver, going concern · stake or facility change
-        │     trending spread · two fails in a row
-        ▼
- baskets: Pair / hedged (pair_id)  ──▶  Falcon Distill: out-of-sample evaluation
-        │                                   (no orders from this repo)
-        ▼
- Parquet partitions (git) ──▶ Postgres mirror (pairs_current)
-        ┊
-        ┊ export to S3 and converters for trading apps: specified separately
-        ▼
- calibration (§14.6): pass rate and half-life by weight, rel_type, edge age
+```mermaid
+flowchart TD
+  F["Filings and releases<br/>13D/13G · 10-K/10-Q · 8-K 1.01, 2.03, 2.04<br/>credit agreements · IR"]
+  F -->|"§10 run: assoc-ontology ingest"| P["edge_events: proposed<br/>tiers A–D"]
+  P -->|"review, tier A/B only"| A["edge_events: active"]
+  A --> X["amended / terminated / stale"]
+  A -->|"assoc-ontology pairs (§14.1, §14.2)<br/>hop 1 · dependent party + exposure %"| C["pairs: candidate<br/>one per rel_type: LENDER_TO · HOLDS_STAKE_IN · supply"]
+  C --> G{"assoc-ontology pairtest (§14.3)<br/>history ≥ 300d · β range · Engle-Granger<br/>Johansen · half-life 3–40d · stability · ETF benchmark"}
+  G -->|"pass"| E["pairs: eligible"]
+  G -->|"fail / inconclusive / no data"| SU["pairs: candidate or suspended"]
+  G -.->|"every test"| T[("pair_tests (append-only)")]
+  X --> R["Retest and pause triggers (§14.4, §14.2)<br/>monthly sweep · edge change or stale<br/>8-K 2.04 · covenant waiver · going concern<br/>stake or facility change · trending spread · two fails"]
+  E --> R
+  SU --> R
+  R --> G
+  E --> B["baskets: Pair / hedged (pair_id)"]
+  B --> D["Falcon Distill: out-of-sample evaluation<br/>no orders from this repo"]
+  T --> Q[("Parquet partitions (git)")]
+  Q --> M["Postgres mirror: pairs_current"]
+  Q -.->|"specified separately"| EX["Export to S3 and converters for trading apps"]
+  T --> K["Calibration (§14.6)<br/>pass rate and half-life by weight, rel_type, edge age"]
 ```
 
 ### 14.1 Candidate selection

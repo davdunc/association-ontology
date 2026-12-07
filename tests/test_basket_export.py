@@ -155,6 +155,7 @@ def test_converters(tmp_path):
     assert das.split() == ["AMD", "CRWV", "VST", "XLU"]
     ib = (tmp_path / "ibkr" / "IBKR-META-upstream_suppliers-2026-12-07-v1.csv").read_text().splitlines()
     assert ib[0] == "DES,AMD,STK,SMART,,,," and len(ib) == 4
+    assert ib[3] == "DES,XLU,STK,SMART,,,,"  # IBKR files ETFs under secType STK
     tv = (tmp_path / "tradingview" / "TV-META-upstream_suppliers-2026-12-07-v1.txt").read_text().strip()
     assert tv == "NASDAQ:AMD,NASDAQ:CRWV,NASDAQ:VST,AMEX:XLU"
     tk = (tmp_path / "tradekit" / "tradekit-watchlists.yaml").read_text()
@@ -177,3 +178,13 @@ def test_optional_legs(tmp_path):
     _run("das", src, tmp_path / "b", "--include-optional")
     assert "META" not in next((tmp_path / "a").glob("*.txt")).read_text()
     assert "META" in next((tmp_path / "b").glob("*.txt")).read_text()
+
+
+def test_csv_naive_timestamp_reads_as_utc(tmp_path):
+    src = bf.write(basket(), tmp_path / "b.csv")
+    text = src.read_text().replace("2026-12-07T12:00:00Z", "2026-12-07T12:00:00")
+    assert "12:00:00Z" not in text
+    src.write_text(text)
+    rows = bf.read(src)
+    assert rows[0]["generated_at"] == NOW
+    bf.write(rows, tmp_path / "back.parquet")

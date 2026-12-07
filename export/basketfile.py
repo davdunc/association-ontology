@@ -191,7 +191,8 @@ def _from_csv(s: str, t: pa.DataType) -> Any:
     if pa.types.is_date(t):
         return dt.date.fromisoformat(s)
     if pa.types.is_timestamp(t):
-        return dt.datetime.fromisoformat(s)
+        v = dt.datetime.fromisoformat(s)
+        return v if v.tzinfo else v.replace(tzinfo=dt.UTC)
     raise BasketFileError(f"unhandled type {t}")
 
 
@@ -271,9 +272,6 @@ def validate(rows: list[dict[str, Any]]) -> None:
                 errs.append(f"{where}: {side} member weights sum to {sum(ws):.6f}, not 1")
             if ws and any(w is None for w in ws) and any(w is not None for w in ws):
                 errs.append(f"{where}: {side} member weights are partly set")
-    versions: dict[str, set] = defaultdict(set)
-    for bid, ver in groups:
-        versions[bid].add(ver)
     if errs:
         raise BasketFileError("invalid assoc-basket file:\n  " + "\n  ".join(errs))
 

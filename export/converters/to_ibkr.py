@@ -19,6 +19,7 @@ def main(argv=None):
     a.outdir.mkdir(parents=True, exist_ok=True)
     for legs in baskets:
         sel = unique_symbols(bf.select(legs, roles, a.include_optional))
+        # IBKR has no ETF secType: ETFs resolve as STK, so every leg is written as STK.
         lines = [f"DES,{l['symbol'].replace('.', ' ')},STK,SMART,,,," for l in sel]
         path = a.outdir / f"IBKR-{bf.slug(legs)}.csv"
         path.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")

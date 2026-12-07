@@ -1,6 +1,6 @@
-# Company Association Ontology — Spec v0.2
+# Company Association Ontology — Spec v0.3 (draft)
 
-> Status: Draft v0.1 · Owner: David Duncan · Created 2026-10-23 · v0.2 2026-10-23. Goal: model the accountable associations around the companies in my daily reviews so I can trade 2nd- and 3rd-order baskets instead of single names. This spec defines intent; thresholds below are experimental until validated against recorded sessions and Falcon trade outcomes.
+> Status: Draft v0.1 · Owner: David Duncan · Created 2026-10-23 · v0.2 2026-10-23 · v0.3 draft 2026-12-07 (§14 pairs and statistical gate). Goal: model the accountable associations around the companies in my daily reviews so I can trade 2nd- and 3rd-order baskets instead of single names. This spec defines intent; thresholds below are experimental until validated against recorded sessions and Falcon trade outcomes.
 ## 1. Purpose
 - Represent every company I review as a node, and every disclosed, enforceable relationship around it as a typed, evidenced edge.
 - Detect changes in those relationships on a schedule (new contracts, terminated agreements, new financing, ownership changes) and record them in a change log.
@@ -93,7 +93,7 @@ S(path) = λ^(k-1) × Π w_i      (k = hop count, λ = 0.5)
 | Capital providers | Lender / underwriter / agent / lessor edges | Large debt raise, refinancing, credit event |
 | Downstream customers | `MAJOR_CUSTOMER_OF` and capacity edges | Anchor pricing or capacity change |
 | Ecosystem / ownership | Stakes, JVs, partners | M&A, stake changes, partnership terms |
-| Pair / hedged | Any basket vs. anchor or sector ETF | Isolate the relationship from market beta |
+| Pair / hedged | Any basket vs. anchor or sector ETF; single-edge pairs per §14 | Isolate the relationship from market beta |
 Rules (experimental):
 - 3–8 members; each must pass liquidity filters already used by TradeKit screening (price, average volume).
 - Weighting: Equal by default; Exposure-weighted when exposure % is disclosed for most members; Inverse-volatility as alternative.
@@ -112,7 +112,7 @@ Each run:
 
 ## 11. Storage
 - Canonical store: append-only Parquet (zstd), one partition per run: `data/<table>/run_id=<run_id>/part-0.parquet`. Files are never rewritten; review decisions are new rows. Git history is the audit trail.
-- Tables: `runs`, `entities`, `evidence`, `edge_events` (event-sourced edges; current state = latest event per `edge_id`), `baskets` (members as list of structs).
+- Tables: `runs`, `entities`, `evidence`, `edge_events` (event-sourced edges; current state = latest event per `edge_id`), `baskets` (members as list of structs); `pairs` and `pair_tests` are proposed in §14.5.
 - Secondary store: Postgres mirror via `assoc-ontology export-postgres --dsn ...` (full refresh in one transaction, plus a materialized `edges_current` table). Parquet always wins on conflict.
 - Any Parquet reader (DuckDB, Polars, pandas, Spark) can query the files directly; none is required.
 - IDs: entities `tkr:<TICKER>`, `cik:<10-digit>`, or `name:<slug>`; edges `e_` + hash(subject, rel_type, object, agreement_key); evidence `ev_` + hash(url, accession_no, item).
@@ -131,6 +131,144 @@ Each run:
 
 ## 13. Open questions
 - Whether a paid supply-chain dataset is worth adding for coverage beyond SEC disclosures.
-- Weight and decay calibration against basket outcomes in TradeKit / Falcon.
+- Weight and decay calibration against basket outcomes in TradeKit / Falcon. §14.6 proposes measuring it from pair test results.
 - Whether TradeKit consumes this as a dependency or reads the Parquet directly.
 - Foreign filers (20-F / 6-K) and private counterparties (e.g. private-credit lenders).
+
+## 14. Pairs and statistical gate
+
+> Draft for v0.3 · 2026-12-07. Extends §9 `Pair / hedged`; touches §11–§13. Thresholds are experimental until validated in Falcon Distill. A pair is a hypothesis, never a signal.
+
+### Workflow
+
+```
+ Filings and releases (13D/13G, 10-K/10-Q, 8-K 1.01/2.03/2.04, credit agreements, IR)
+        │  §10 run: assoc-ontology ingest
+        ▼
+ edge_events ─ proposed ──review (tier A/B only)──▶ active ──▶ amended / terminated / stale
+        │        tiers C/D stay proposed or hint-only
+        │  assoc-ontology pairs  (§14.1, §14.2)
+        │    tier A/B, active, hop 1, dependent party + exposure %
+        │    one pair per rel_type: LENDER_TO │ HOLDS_STAKE_IN │ supply │ ...
+        ▼
+ pairs (candidate) ──▶ assoc-ontology pairtest  (§14.3)
+                          history ≥ 300d, β range, Engle-Granger, Johansen,
+                          half-life 3–40d, split-window stability, ETF benchmark
+        ┌─────────────────────┴──────────────────────┐
+        ▼ pass                                       ▼ fail / inconclusive / no data
+ pairs: eligible                              pairs: candidate or suspended
+        │                                            ▲
+        │   pair_tests row every test (append-only)  │
+        │                                            │
+        ├── retest and pause triggers (§14.4, §14.2) ┘
+        │     monthly sweep · edge amended/terminated/stale
+        │     8-K 2.04, covenant waiver, going concern · stake or facility change
+        │     trending spread · two fails in a row
+        ▼
+ baskets: Pair / hedged (pair_id)  ──▶  Falcon Distill: out-of-sample evaluation
+        │                                   (no orders from this repo)
+        ▼
+ Parquet partitions (git) ──▶ Postgres mirror (pairs_current)
+        ┊
+        ┊ export to S3 and converters for trading apps: specified separately
+        ▼
+ calibration (§14.6): pass rate and half-life by weight, rel_type, edge age
+```
+
+### 14.1 Candidate selection
+A pair is two tradable legs joined by an accountable edge. The edge is the reason; statistics only test whether the market prices it.
+- Source edge: Tier A or B, status `Active`, hop 1 (a direct edge between the two legs). `Proposed`, `Amended` (awaiting review), `Terminated` and `Rejected` edges cannot seed a pair.
+- Dependent Party is Subject or Object, and Exposure % is disclosed. Both or Unknown is excluded for now.
+- Eligible categories: Supply chain, Demand, Capital, Ownership (`HOLDS_STAKE_IN`, `ACQUIRING`) and Partnership; capital and stake edges follow §14.2. Governance and all Context types are excluded. `CO_MOVES_WITH` never seeds a pair, however strong the co-movement (principle 1).
+- Both legs are Entities with listed tickers and pass the TradeKit liquidity filters already used in §9.
+- Pairs are keyed by edge type: a lender edge and a stake edge between the same two companies make two pairs, each tested on its own. Several edges of one type between them collapse into one pair that lists every `edge_id`.
+- Benchmark: each pair records the dependent leg's sector ETF (via `CONSTITUENT_OF`) and is also tested against it, so Falcon Distill can compare the relationship against the plain sector hedge.
+
+### 14.2 Capital pairs: lenders and stakeholders
+
+Lender-to-borrower and investor-to-investee links are two separate pair types, tested side by side so neither is preferred and their results can be compared. Vendor financing, where a supplier also lends to or invests in its customers, is the motivating case.
+
+| Rule | `LENDER_TO` pair | `HOLDS_STAKE_IN` pair |
+|---|---|---|
+| Legs | Lender and borrower, both listed | Investor and investee, both listed |
+| Tier A evidence | 8-K Item 2.03 or credit agreement exhibit naming the lender and commitment | Schedule 13D/13G, 8-K, or a 10-K/10-Q equity-method note |
+| Tier B evidence | Release naming lender, borrower and amount; flagged for filing confirmation | Release naming investor and stake or amount; flagged for filing confirmation |
+| Exposure % | Commitment as % of borrower's total debt, or of lender's investment book | Holder's percent ownership of the investee, from a 13D, 10-K or 8-K |
+| Excluded | Syndicate members without a named role; private-credit lenders (§13) | Passive index holdings; stakes in private companies |
+
+Both differ from §7, which measures exposure against revenue or cost: stake exposure is the ownership share, and the lender definition is experimental.
+
+Circular link: when the same two companies also share a supply edge running the other way (a supplier that lends to or invests in its customer), the pair is flagged `circular`. It is still tested, and the flag goes to Falcon Distill, because both legs then carry one story and can break together.
+
+Credit-story invalidation: a capital spread can stop mean-reverting and trend once a credit story takes hold, and a 252-day gate sees that late. Each of these suspends the pair in the run that detects it, and `eligible` returns only after two consecutive passes:
+
+- An 8-K Item 2.04 triggering event, a covenant waiver or amendment, or a going-concern note for either leg.
+- A facility upsized, cut or repaid early, or a stake sold, reduced (13D/A) or impaired.
+- A spread whose absolute z stays above 2 for more than twice its half-life, flagged `trending`.
+
+The pair's §9 invalidation condition names which of these applies.
+
+### 14.3 Statistical gate
+Inputs: daily adjusted closes from Massive aggregates, as log prices. The dependent leg is always Y.
+
+| Check | Rule (experimental) |
+|---|---|
+| History | ≥ 300 overlapping trading days; ≤ 2% missing bars in the window |
+| Formation window | Trailing 252 trading days |
+| Hedge ratio β | OLS of log(Y) on log(X) with intercept; 0.2 ≤ β ≤ 5. For Supply chain and Demand edges β must be > 0 |
+| Engle-Granger | ADF on OLS residuals, MacKinnon p ≤ 0.05 |
+| Johansen | Trace test rejects r = 0 at 5% and does not reject r ≤ 1 |
+| Half-life | 3 ≤ HL ≤ 40 trading days |
+| Stability | Each half of the window: Engle-Granger p ≤ 0.10, β within ±30% of the full-window β |
+
+```
+s_t   = log(Y_t) − α − β·log(X_t)
+Δs_t  = a + b·s_(t−1) + ε_t
+HL    = −ln(2) / ln(1 + b)      (requires −1 < b < 0)
+z_t   = (s_t − mean(s)) / sd(s)  over the formation window
+```
+
+Results: `pass`, `fail`, `inconclusive` (the two tests disagree) or `insufficient_data`. The gate publishes β, half-life and z; entry, exit and sizing belong to Falcon Distill. Each run records how many pairs it tested, since p-values weaken as that count grows.
+
+### 14.4 Pair status and retest triggers
+Statuses: `candidate` → `eligible` (latest test passed) → `suspended` or `retired`. Only `eligible` pairs go to Falcon Distill for out-of-sample evaluation.
+
+| Trigger | Action |
+|---|---|
+| Monthly sweep (§10) | Retest every `candidate` and `eligible` pair on the rolling window |
+| `edge_events` row on a linked edge: `amended` | Retest in the same run; pair is `suspended` until review returns the edge to `Active` |
+| Linked edge `terminated` or `rejected` | Pair becomes `retired`; tests continue monthly for 12 months as `post_termination` observations |
+| Linked edge flagged stale (400 days, §7) | Pair `suspended`; still tested, cannot be `eligible` until reconfirmed |
+| Two consecutive `fail` results | Pair `suspended`; a later `pass` restores `eligible` |
+
+A pair with several edges stays `eligible` while any linked edge is Tier A/B `Active` and not stale.
+
+### 14.5 Storage
+Two new append-only tables, partitioned like the rest of §11 (`data/<table>/run_id=<run_id>/part-0.parquet`):
+- `pairs` — event-sourced like `edge_events`; current state is the latest row per `pair_id`. Fields: `pair_id` (`p_` + hash(dependent ticker, other ticker, rel_type)), `leg_y`, `leg_x`, `rel_type`, `edge_ids`, `benchmark_etf`, `status`, `flags` (circular, trending), `reason`, `run_id`.
+- `pair_tests` — one row per test: `pair_id`, `run_id`, `trigger` (scheduled, edge_event, stale, post_termination, benchmark), `edge_event_ids`, window start and end, `n_obs`, `alpha`, `beta`, Engle-Granger statistic and p, Johansen trace statistics, `half_life`, stability results, `result`, `thresholds_version`.
+
+A new table, not basket fields, because tests repeat every run and the history is the point. A `Pair / hedged` basket gains an optional `pair_id`. Thresholds live in a versioned config. New CLI verbs: `assoc-ontology pairs` (propose candidates) and `assoc-ontology pairtest` (run the gate). `export-postgres` adds `pairs_current`.
+
+### 14.6 Feeding weight and decay calibration
+`pair_tests` joins to each linked edge's weight, exposure %, tier, category and age, making the §13 calibration question measurable:
+- Weight: compare pass rate and half-life across High, Medium and Low materiality. If materiality doesn't predict tighter coupling, the §7 defaults change. Results split by `rel_type`, so lender and stake pairs are compared directly.
+- Time decay: `post_termination` rows show how fast cointegration breaks after an edge ends.
+- Hop decay λ: once hop-2 pairs are tested (§14.7), the pass-rate ratio of hop 2 to hop 1 is a first estimate of λ.
+Falcon Distill's out-of-sample results remain the judge. Defaults change only by spec revision, never automatically.
+
+### 14.7 Later: basket-versus-basket spreads
+Out of scope for v0.3. Once pairs have at least six months of `pair_tests` history:
+- Extend candidates to hop-2 pairs, with the path score from §8 recorded on the pair.
+- Build each §9 basket as a synthetic price series from its weighting, then run the same gate on basket vs basket (for example, upstream suppliers vs downstream customers of one anchor) and basket vs sector ETF.
+- Compare the Johansen cointegrating vector with the basket's own weights; a large gap is a finding, not a reweighting.
+
+### 14.8 Acceptance criteria
+- [ ] Every pair links to at least one Tier A/B `Active` edge with Dependent Party and Exposure % disclosed; none comes from Tier C/D or `CO_MOVES_WITH`.
+- [ ] Every test is one `pair_tests` row with run, window, trigger and `thresholds_version`; nothing is rewritten.
+- [ ] Any `edge_events` change on a linked edge produces a retest row in the same run, citing the event ids.
+- [ ] Stale, amended, terminated or rejected edges block `eligible`.
+- [ ] Lender and stake edges on the same two companies are separate pairs with separate tests; a §14.2 credit or stake event suspends the pair in the run that detects it.
+- [ ] Every pair has a sector-ETF benchmark test from the same run.
+- [ ] Each run reports how many pairs it tested and every data gap.
+- [ ] No pair command places, stages or sizes an order.

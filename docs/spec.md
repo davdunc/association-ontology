@@ -227,15 +227,16 @@ Statuses: `candidate` → `eligible` (latest test passed) → `suspended` or `re
 | Monthly sweep (§10) | Retest every `candidate` and `eligible` pair on the rolling window |
 | `edge_events` row on a linked edge: `amended` | Retest in the same run; pair is `suspended` until review returns the edge to `Active` |
 | Linked edge `terminated` or `rejected` | Pair becomes `retired`; tests continue monthly for 12 months as `post_termination` observations |
+| Linked `ACQUIRING` edge completes (8-K Item 2.01) | Pair `retired` in the same run; tests continue monthly for 12 months as `post_termination` observations |
 | Linked edge flagged stale (400 days, §7) | Pair `suspended`; still tested, cannot be `eligible` until reconfirmed |
-| Two consecutive `fail` results | Pair `suspended`; a later `pass` restores `eligible` |
+| Two consecutive `fail` results (ordered by `tested_at`) | Pair `suspended`; a later `pass` restores `eligible` |
 
-A pair with several edges stays `eligible` while any linked edge is Tier A/B `Active` and not stale.
+A pair with several edges stays `eligible` while any linked edge is Tier A/B `Active` and not stale, unless a §14.2 credit or stake event has suspended it; that suspension applies to the whole pair.
 
 ### 14.5 Storage
 Two new append-only tables, partitioned like the rest of §11 (`data/<table>/run_id=<run_id>/part-0.parquet`):
 - `pairs` — event-sourced like `edge_events`; current state is the latest row per `pair_id`. Fields: `pair_id` (`p_` + hash(dependent ticker, other ticker, rel_type)), `leg_y`, `leg_x`, `rel_type`, `edge_ids`, `benchmark_etf`, `status`, `flags` (circular, trending), `reason`, `run_id`.
-- `pair_tests` — one row per test: `pair_id`, `run_id`, `trigger` (scheduled, edge_event, stale, post_termination, benchmark), `edge_event_ids`, window start and end, `n_obs`, `alpha`, `beta`, Engle-Granger statistic and p, Johansen trace statistics, `half_life`, stability results, `result`, `thresholds_version`.
+- `pair_tests` — one row per test, keyed by `test_id` (`pt_` + hash(pair_id, run_id, trigger, tested_at)): `pair_id`, `run_id`, `tested_at`, `trigger` (scheduled, edge_event, stale, post_termination, benchmark), `edge_event_ids`, window start and end, `n_obs`, `alpha`, `beta`, Engle-Granger statistic and p, Johansen trace statistics, `half_life`, stability results, `result`, `thresholds_version`.
 
 A new table, not basket fields, because tests repeat every run and the history is the point. A `Pair / hedged` basket gains an optional `pair_id`. Thresholds live in a versioned config. New CLI verbs: `assoc-ontology pairs` (propose candidates) and `assoc-ontology pairtest` (run the gate). `export-postgres` adds `pairs_current`.
 

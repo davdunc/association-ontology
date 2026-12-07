@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AccountAdministersKeyThroughIAM",
+      "Effect": "Allow",
+      "Principal": {"AWS": "arn:aws:iam::${ACCOUNT_ID}:root"},
+      "Action": "kms:*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "ExternalReaderDecryptsThroughS3Only",
+      "Effect": "Allow",
+      "Principal": {"AWS": "${EXTERNAL_ROLE_ARN}"},
+      "Action": "kms:Decrypt",
+      "Resource": "*",
+      "Condition": {"StringEquals": {"kms:ViaService": "s3.${REGION}.amazonaws.com"}}
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DenyInsecureTransport",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "s3:*",
+      "Resource": ["arn:aws:s3:::${BUCKET}", "arn:aws:s3:::${BUCKET}/*"],
+      "Condition": {"Bool": {"aws:SecureTransport": "false"}}
+    },
+    {
+      "Sid": "DenyWritesNotUsingTheBasketKey",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::${BUCKET}/assoc-basket/*",
+      "Condition": {"StringNotEquals": {"s3:x-amz-server-side-encryption-aws-kms-key-id": "${KMS_KEY_ARN}"}}
+    },
+    {
+      "Sid": "DenyOverwrites",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "s3:PutObject",
+      "Resource": "arn:aws:s3:::${BUCKET}/assoc-basket/*",
+      "Condition": {
+        "Null": {"s3:if-none-match": "true"},
+        "Bool": {"s3:ObjectCreationOperation": "true"}
+      }
+    },
+    {
+      "Sid": "DenyDeletesExceptAdmin",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": ["s3:DeleteObject", "s3:DeleteObjectVersion"],
+      "Resource": "arn:aws:s3:::${BUCKET}/assoc-basket/*",
+      "Condition": {"ArnNotLike": {"aws:PrincipalArn": "${ADMIN_ROLE_ARN}"}}
+    },
+    {
+      "Sid": "ExternalReaderList",
+      "Effect": "Allow",
+      "Principal": {"AWS": "${EXTERNAL_ROLE_ARN}"},
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::${BUCKET}",
+      "Condition": {"StringLike": {"s3:prefix": ["assoc-basket/v1/*"]}}
+    },
+    {
+      "Sid": "ExternalReaderGet",
+      "Effect": "Allow",
+      "Principal": {"AWS": "${EXTERNAL_ROLE_ARN}"},
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::${BUCKET}/assoc-basket/v1/*"
+    }
+  ]
+}

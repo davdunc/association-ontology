@@ -1,0 +1,15 @@
+# assoc-basket v1 watchlists; merge into tradekit config/watchlists.yaml
+# b_42b7e9bc4789f739 v2 as of 2026-12-07 (idea)
+assoc_meta_upstream_suppliers:
+  - AMD
+  - CRWV
+  - VST
+  - SMH
+  - XLU
+# b_f8993901020880ba v2 as of 2026-12-07 (idea)
+assoc_googl_upstream_suppliers:
+  - AVGO
+  - MRVL
+  - DTE
+  - SMH
+  - XLU

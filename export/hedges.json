@@ -1,0 +1,12 @@
+{
+  "_note": "Hand-mapped on 2026-12-07 from each basket's free-text hedge_leg. Ratios are null: the text says beta-weighted notional, which is computed at entry by the trading system, not stored here.",
+  "b_42b7e9bc4789f739": [
+    {"symbol": "SMH", "side": "short", "note": "covers AMD"},
+    {"symbol": "XLU", "side": "short", "note": "covers VST"},
+    {"symbol": "META", "entity_id": "tkr:META", "side": "short", "optional": true, "note": "isolates the supplier spread"}
+  ],
+  "b_f8993901020880ba": [
+    {"symbol": "SMH", "side": "short", "note": "covers AVGO, MRVL"},
+    {"symbol": "XLU", "side": "short", "note": "covers DTE"}
+  ]
+}

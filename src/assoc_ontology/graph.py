@@ -16,7 +16,8 @@ def _usable(e: dict[str, Any], include_proposed: bool) -> bool:
     return include_proposed
 
 
-def _accountable(e: dict[str, Any]) -> bool:
+def accountable(e: dict[str, Any]) -> bool:
+    """vocab.ACCOUNTABLE_RULE: active, tier A/B evidence, non-context category."""
     return (
         e["status"] == "active"
         and e.get("best_tier") in vocab.ACCOUNTABLE_TIERS
@@ -60,7 +61,7 @@ def paths(
                     "path": [*visited, other],
                     "edge_ids": [x["edge_id"] for x in chain],
                     "rel_types": [x["rel_type"] for x in chain],
-                    "accountable": all(_accountable(x) for x in chain),
+                    "accountable": all(accountable(x) for x in chain),
                     # sensitivity runs toward the dependent party of the first edge out of the anchor side
                     "dependent_party_last": e["dependent_party"],
                 }

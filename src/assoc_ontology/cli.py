@@ -48,6 +48,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stale")
     sub.add_parser("runs")
 
+    w = sub.add_parser("export-web", help="write the public graph (vocab.ACCOUNTABLE_RULE) as JSON")
+    w.add_argument("out", help="output file, e.g. ../davidduncan.org/content/extra/associations/graph.json")
+
     pg = sub.add_parser("export-postgres", help="mirror Parquet into Postgres")
     pg.add_argument("--dsn", required=True)
     pg.add_argument("--schema", default="assoc_ontology")
@@ -95,6 +98,16 @@ def main(argv: list[str] | None = None) -> int:
         elif a.cmd == "runs":
             for v in store.rows("runs"):
                 _out(v)
+        elif a.cmd == "export-web":
+            from pathlib import Path
+
+            from .web import web_graph
+
+            g = web_graph(store)
+            out = Path(a.out)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(g, indent=1, default=str) + "\n")
+            _out({"out": str(out), "nodes": len(g["nodes"]), "edges": len(g["edges"])})
         elif a.cmd == "export-postgres":
             from .pg import export
 

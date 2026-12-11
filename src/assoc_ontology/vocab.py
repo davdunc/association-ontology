@@ -50,6 +50,10 @@ UNIVERSE_SOURCES = frozenset({"daily_game_plan", "manual", "discovered"})
 
 TIERS = frozenset({"A", "B", "C", "D"})  # A filing, B company release, C reputable press, D inferred
 ACCOUNTABLE_TIERS = frozenset({"A", "B"})
+ACCOUNTABLE_RULE = (
+    "active relationships backed by a filing or company release (tier A/B), "
+    "excluding context-only links (competitors, index membership, co-movement)"
+)
 
 STATUSES = frozenset({"proposed", "active", "amended", "terminated", "rejected"})
 MATERIALITY = {"high": 0.9, "medium": 0.6, "low": 0.3, "unknown": 0.2}

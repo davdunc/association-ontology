@@ -167,3 +167,20 @@ def test_postgres_export(store):
 
     counts = export(store, os.environ["ASSOC_PG_DSN"], schema="assoc_test")
     assert counts["edges_current"] == 3 and counts["entities"] == 4
+
+
+def test_web_export_is_reviewed_tier_ab_only(store):
+    from assoc_ontology.web import web_graph
+
+    g = web_graph(store)
+    assert g["edges"] == []  # nothing reviewed yet: proposals never reach the web
+    sup = edge_id_for("tkr:SUP", "SUPPLIES_COMPONENT_TO", "tkr:META")
+    bank = edge_id_for("tkr:BANK", "LENDER_TO", "tkr:META")
+    store.review(sup, "accepted")
+    with pytest.raises(ValidationError):
+        store.review(bank, "accepted")  # tier C cannot be accepted
+    g = web_graph(store)
+    assert [(e["s"], e["o"]) for e in g["edges"]] == [("tkr:SUP", "tkr:META")]
+    assert set(g["nodes"]) == {"tkr:SUP", "tkr:META"}
+    assert "in_daily_review" not in g["nodes"]["tkr:META"]
+    assert all(set(ev) == {"url", "form", "filed"} for ev in g["edges"][0]["evidence"])

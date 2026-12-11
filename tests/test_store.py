@@ -184,3 +184,19 @@ def test_web_export_is_reviewed_tier_ab_only(store):
     assert set(g["nodes"]) == {"tkr:SUP", "tkr:META"}
     assert "in_daily_review" not in g["nodes"]["tkr:META"]
     assert all(set(ev) == {"url", "form", "filed"} for ev in g["edges"][0]["evidence"])
+
+
+def test_evidence_retag_downgrades_best_tier(store):
+    eid = edge_id_for("tkr:SUP", "SUPPLIES_COMPONENT_TO", "tkr:META", None)
+    assert store.current_edges()[eid]["best_tier"] == "A"
+    store.ingest(
+        [
+            evid("https://sec/a", "B"),
+            edge("SUP", "SUPPLIES_COMPONENT_TO", "META", "https://sec/a", event_type="reconfirmed", evidence_ids=[]),
+        ],
+        trigger="on_demand",
+        ts=dt.datetime(2026, 2, 1, tzinfo=UTC),
+    )
+    cur = store.current_edges()[eid]
+    assert cur["best_tier"] == "B"
+    assert cur["status"] == "proposed"

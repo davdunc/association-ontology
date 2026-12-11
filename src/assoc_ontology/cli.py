@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stale")
     sub.add_parser("runs")
 
-    w = sub.add_parser("export-web", help="write the public graph (active, tier A/B only) as JSON")
+    w = sub.add_parser("export-web", help="write the public graph (vocab.ACCOUNTABLE_RULE) as JSON")
     w.add_argument("out", help="output file, e.g. ../davidduncan.org/content/extra/associations/graph.json")
 
     pg = sub.add_parser("export-postgres", help="mirror Parquet into Postgres")
